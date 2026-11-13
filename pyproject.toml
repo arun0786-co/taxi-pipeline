@@ -1,0 +1,15 @@
+[project]
+name = "taxi-pipeline"
+version = "1.0.0"
+description = "A bronze/silver/gold pipeline on NYC yellow taxi data with DuckDB, quality checks and incremental loads"
+requires-python = ">=3.11"
+dependencies = ["duckdb>=1.1", "pandas>=2.2", "matplotlib>=3.8"]
+
+[project.optional-dependencies]
+dev = ["pytest>=8"]
+
+[tool.setuptools]
+packages = ["pipeline"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
