@@ -3,21 +3,17 @@
 Twenty million yellow taxi trips go through a bronze, silver and gold pipeline in DuckDB. The
 data is six monthly files from the NYC Taxi and Limousine Commission: January and February
 2024, and November 2024 to February 2025. The pipeline is built for the properties a
-production data pipeline needs, and each one has a test:
+production data pipeline needs, and each one has a test.
 
-- **Idempotent.** A file already loaded with the same hash is skipped, so running twice
-  changes nothing.
-- **Incremental equals full.** Loading files one month at a time gives exactly the same
-  silver and gold tables, row for row, as loading everything at once.
-- **Late records land on their own day.** A trip from 31 December in the January file
-  updates 31 December.
-- **Schema drift is absorbed and recorded.** Columns are matched by name, so the
-  `cbd_congestion_fee` column added in January 2025 loads without a code change.
-- **Corrected files replace old ones.** A republished file has its old rows removed from
-  every layer before it is loaded again.
-- **Bad rows are quarantined, not dropped.** Each one keeps the reason it failed.
-- **A failed check publishes nothing.** Each file is one transaction; an error-level check
-  rolls the whole file back.
+It's idempotent: a file already loaded with the same hash is skipped, so running twice changes
+nothing. Loading the files one month at a time gives exactly the same silver and gold tables,
+row for row, as loading everything at once. Late records land on their own day, so a trip from
+31 December in the January file updates 31 December. Columns are matched by name, so schema
+drift like the `cbd_congestion_fee` column added in January 2025 loads without a code change
+and gets recorded. A republished file has its old rows removed from every layer before it's
+loaded again. Bad rows go to quarantine with the reason they failed instead of being dropped.
+And each file is one transaction, so an error-level check rolls the whole file back and
+nothing from it gets published.
 
 ```
 uv venv && uv pip install -e ".[dev]"
@@ -37,7 +33,7 @@ pytest                             # 12 tests on small synthetic files
 | silver | `quarantine` | rejected rows and the first rule each failed |
 | gold | `daily_zone`, `daily`, `zones` | trips, revenue, fares, card tip rate and fee counts by day and pickup zone |
 
-**Silver rules**, applied in order:
+The silver rules, applied in order:
 
 1. Required fields missing.
 2. Pickup outside the file's month, give or take a day.
@@ -49,11 +45,10 @@ pytest                             # 12 tests on small synthetic files
 8. Pickup zone unknown (zone 264, or outside 1 to 263).
 9. An exact duplicate of a trip already loaded, in the same file or an earlier one.
 
-A missing passenger count is kept and counted, not rejected.
+A missing passenger count is kept and counted rather than rejected.
 
-**Gold** is rebuilt only for the pickup dates a file touches. It is then reconciled against
-silver: trips per day in `daily`, in `daily_zone` and in silver must agree, or the file is
-rolled back.
+Gold is only rebuilt for the pickup dates a file touches, and then reconciled against silver:
+trips per day in `daily`, in `daily_zone` and in silver must agree, or the file is rolled back.
 
 ## What the run found
 
@@ -71,13 +66,12 @@ a month; up to 8 while the machine was training a model), and a second run loads
 
 Full breakdown by rule: `results/pipeline.md`.
 
-- **Negative amounts are refunds and voids.** They quadrupled from early 2024 to early 2025,
-  reaching 5.1% of rows, and tripped the quarantine warning three times. A finance pipeline
-  would route them to an adjustments table rather than quarantine.
-- **Missing passenger counts climbed from 4.7% to 20.0%.** It looks like a change in how
-  trips are reported, not in the trips themselves.
-- **Only 149 valid trips sat in another month's file.** All were trips across midnight at
-  the month's edge.
+The negative amounts are refunds and voids. They quadrupled from early 2024 to early 2025,
+reaching 5.1% of rows, and tripped the quarantine warning three times. A finance pipeline would
+route them to an adjustments table instead of quarantine. Missing passenger counts climbed from
+4.7% to 20.0%, which looks like a change in how trips are reported rather than in the trips.
+Only 149 valid trips sat in another month's file, all of them trips across midnight at the
+month's edge.
 
 ## Congestion pricing
 
@@ -97,21 +91,20 @@ year earlier:
 ![pickups](results/pickups.png)
 
 Yellow taxi pickups grew by about the same amount inside and outside the zone, so the $0.75
-charge left no visible dent in taxi demand in the first eight weeks. This is a before-and-
-after comparison, not a causal estimate. Comparing the zone with the rest of the city
-removes changes that hit both, such as weather or the economy, but not changes specific to
-Manhattan.
+charge left no visible dent in taxi demand in the first eight weeks. This is a before-and-after
+comparison and not a causal estimate. Comparing the zone with the rest of the city removes
+changes that hit both, such as weather or the economy, but not changes specific to Manhattan.
 
 ## Mistakes caught on the way
 
-- **The first zone rule quarantined trips that ended outside New York City.** Zone 265 is
-  "Outside of NYC", and 69,768 trips went there, to places like New Jersey. Those are real
-  trips, so only the pickup zone (which gold is keyed on) must now be known. That recovered
-  114,787 trips.
-- **The first year-on-year comparison included partial days.** It matched 28 February 2025
-  with 1 March 2024, a day that held 2 trips (spill-over across midnight). That pulled the
-  2024 average down and inflated both growth figures by about 2.6 points. Comparisons now
-  use complete days only.
+My first zone rule quarantined trips that ended outside New York City. Zone 265 is "Outside of
+NYC", and 69,768 trips went there, to places like New Jersey. Those are real trips, so now only
+the pickup zone (which gold is keyed on) has to be known. That recovered 114,787 trips.
+
+My first year-on-year comparison included partial days. It matched 28 February 2025 with 1
+March 2024, a day that held 2 trips (spill-over across midnight), which pulled the 2024 average
+down and inflated both growth figures by about 2.6 points. Comparisons now use complete days
+only.
 
 ## Tests
 
@@ -134,11 +127,11 @@ I planted seven bugs in the pipeline one at a time, and the tests catch all of t
 
 ## Limits
 
-- **Single machine.** One DuckDB file. The same design maps onto partitioned parquet on
-  object storage with an orchestrator, but I did not build that.
-- **Duplicates depend on processing order.** The first copy of a duplicate is kept, so order
-  matters. The runner always processes files in name order, which is month order.
-- **No adjustments table.** Refunds (negative amounts) are quarantined rather than modelled.
+- Single machine, one DuckDB file. The same design maps onto partitioned parquet on object
+  storage with an orchestrator, but I didn't build that.
+- Duplicates depend on processing order, since the first copy is the one kept. The runner
+  always processes files in name order, which is month order.
+- No adjustments table. Refunds (negative amounts) are quarantined instead of modelled.
 
 ## Data
 
